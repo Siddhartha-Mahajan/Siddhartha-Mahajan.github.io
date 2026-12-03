@@ -130,11 +130,13 @@ function text(str, x, y, size, align = 'left', alpha = .85) {
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 // ---------- sound (tiny synth, no files) ----------
-let AC = null, noiseBuf = null, muted = false;
+let AC = null, master = null, noiseBuf = null, muted = false;
 function ac() {
   if (!AC) {
     try { const C = globalThis.AudioContext || globalThis.webkitAudioContext; if (C) AC = new C(); } catch (e) {}
     if (AC) {
+      const comp = AC.createDynamicsCompressor(); comp.connect(AC.destination);
+      master = AC.createGain(); master.gain.value = 2.4; master.connect(comp);
       noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -148,14 +150,14 @@ function tone(freq, dur, type = 'square', vol = .05, slide = 0, delay = 0) {
   o.type = type; o.frequency.setValueAtTime(freq, t);
   if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + .02);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + .02);
 }
 function noise(dur, vol = .1, cutoff = 2000, delay = 0) {
   if (!AC || muted) return;
   const t = AC.currentTime + delay, src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = cutoff;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t); src.stop(t + dur + .02);
+  src.connect(f); f.connect(g); g.connect(master); src.start(t); src.stop(t + dur + .02);
 }
 const sfx = {
   shoot: () => tone(640, .07, 'square', .035, -380),
@@ -170,6 +172,10 @@ const sfx = {
   vroom: () => { noise(.55, .16, 1400); tone(90, .5, 'sawtooth', .06, 90); },
   bubble: () => { tone(700, .09, 'sine', .06, 500); tone(1000, .09, 'sine', .04, 400, .06); },
   honk:  () => { tone(190, .35, 'sawtooth', .07); tone(240, .35, 'sawtooth', .05); },
+  beat:  () => { tone(75, .12, 'sine', .3); tone(62, .16, 'sine', .25, 0, .2); },
+  rumble: () => tone(55, .3, 'sawtooth', .07, -10),
+  drop:  () => { tone(95, .1, 'square', .09, -55); noise(.09, .12, 500); },
+  tick:  () => tone(900, .05, 'square', .035),
   over:  () => { [330, 262, 208, 165].forEach((f, i) => tone(f, .28, 'sawtooth', .06, -20, i * .18)); },
 };
 
@@ -203,6 +209,7 @@ const emptyRow = () => new Array(BW).fill(0);
 // ---------- game state ----------
 let state = 'start';   // start | play | over   (the tutorial runs inside 'play' with TUT = true)
 let TUT = false, tut = null;
+const amb = { beat: 0, jay: 0, honk: 2 };
 let S, P, Wv, T, enemies, bullets, eshots, cars, rbub, stains, popups, puffs, overT, deathWhy;
 const keys = {};
 const mouse = { x: 0, y: 0, down: false };
@@ -486,6 +493,12 @@ function update(dt) {
   }
   eshots = eshots.filter(b => !b.dead);
 
+  // danger: heartbeat when nearly dead; Jay: engine rumble and horn
+  if (!TUT && S.hp <= 2) { amb.beat -= dt; if (amb.beat <= 0) { amb.beat = .85; sfx.beat(); } }
+  if (enemies.some(e => e.boss)) {
+    amb.jay -= dt; if (amb.jay <= 0) { amb.jay = .3; sfx.rumble(); }
+    amb.honk -= dt; if (amb.honk <= 0) { amb.honk = rnd(3, 5); sfx.honk(); }
+  }
   // cars: a dashed lane warns you, then a car runs the lane
   if (Wv.phase === 'fight') {
     Wv.carT -= dt;
@@ -496,7 +509,7 @@ function update(dt) {
     }
   }
   for (const c of cars) {
-    if (c.warn > 0) { c.warn -= dt; if (c.warn <= 0) sfx.vroom(); continue; }
+    if (c.warn > 0) { c.warn -= dt; c.beep = (c.beep || 0) - dt; if (c.beep <= 0) { c.beep = .3; sfx.tick(); } if (c.warn <= 0) sfx.vroom(); continue; }
     c.x += c.vx * dt; c.y += c.vy * dt;
     const hx = c.h ? 40 : 19, hy = c.h ? 19 : 40;
     if (P.inv <= 0 && Math.abs(c.x - P.x) < hx + 8 && Math.abs(c.y - P.y) < hy + 8) { if (!hurt()) return; }
@@ -957,7 +970,7 @@ addEventListener('keydown', e => {
     if (k === 'ArrowLeft') { tMove(-1); if (TUT) tut.mv = true; }
     else if (k === 'ArrowRight') { tMove(1); if (TUT) tut.mv = true; }
     else if ((k === 'Space' || k === 'Enter') && !e.repeat) { tRotate(); if (TUT) tut.rot = true; }
-    else if (k === 'ArrowUp' && !e.repeat) { T.cur.y = ghostY(); tLock(); if (TUT) tut.drop = true; }
+    else if (k === 'ArrowUp' && !e.repeat) { T.cur.y = ghostY(); sfx.drop(); tLock(); if (TUT) tut.drop = true; }
     else if (k === 'ArrowDown' && !e.repeat) T.softBlock = false;
   }
 });
