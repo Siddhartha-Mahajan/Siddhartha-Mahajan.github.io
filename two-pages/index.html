@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two Pages</title>
+<style>
+  html,body{margin:0;height:100%;background:#e8e5dc;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  canvas{width:min(100vw,160vh);height:min(62.5vw,100vh);background:#f8f6f0;box-shadow:0 2px 14px rgba(0,0,0,.18)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+(() => {
+'use strict';
+
+// ---------- setup ----------
+const FONT = "'Bradley Hand','Segoe Print','Chalkboard SE','Comic Sans MS',cursive";
+const INK = '#3b3b3b';
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+const W = 800, H = 500, DPR = 2;
+cv.width = W * DPR; cv.height = H * DPR;
+
+// left page: the room
+const RX0 = 24, RX1 = 390, RY0 = 56, RY1 = 476;
+// right page: tetris
+const BW = 10, BH = 20, CELL = 21, BX = 450, BY = 56;
+const MAXHP = 5, MAXAMMO = 20;
+
+// personal bests (each stat on its own), kept across retries and page reloads
+const REC_KEY = 'twopages2-rec';
+let rec = { score: 0, kills: 0, lines: 0 };
+try {
+  const saved = JSON.parse(localStorage.getItem(REC_KEY) || 'null');
+  if (saved) for (const k in rec) rec[k] = Number(saved[k]) || 0;
+  else rec.score = parseFloat(localStorage.getItem('twopages2-best')) || 0;   // older version's best
+} catch (e) {}
+
+// ---------- paper grain (made once) ----------
+const grain = document.createElement('canvas');
+grain.width = W; grain.height = H;
+{
+  const g = grain.getContext('2d');
+  g.fillStyle = '#f8f6f0'; g.fillRect(0, 0, W, H);
+  const id = g.getImageData(0, 0, W, H), d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const n = (Math.random() - .5) * 12;
+    d[i] += n; d[i + 1] += n; d[i + 2] += n;
+  }
+  g.putImageData(id, 0, 0);
+  g.strokeStyle = 'rgba(0,0,0,0.05)'; g.lineWidth = 1;
+  for (let i = 0; i < 160; i++) {
+    const x = Math.random() * W, y = Math.random() * H, a = Math.random() * 6.28, l = 3 + Math.random() * 9;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+  }
+}
+
+// ---------- pencil drawing helpers ----------
+let jc = 0, boil = 0, boilT = 0, fade = 1, penColor = INK;
+const hash = n => { const x = Math.sin(n * 127.1 + boil * 311.7) * 43758.5453; return x - Math.floor(x); };
+const J = a => (hash(jc++) - .5) * a;
+
+function pen(w, a) {
+  ctx.lineWidth = w; ctx.strokeStyle = penColor; ctx.globalAlpha = a * fade;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+}
+function line(x1, y1, x2, y2, amp = 1.2) {
+  const n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 25));
+  for (let p = 0; p < 2; p++) {
+    pen(p ? 1 : 1.7, p ? .4 : .85);
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const k = i / n;
+      ctx.lineTo(x1 + (x2 - x1) * k + J(amp), y1 + (y2 - y1) * k + J(amp));
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function poly(pts, closed = true) {
+  for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    line(a[0], a[1], b[0], b[1]);
+  }
+}
+function rect(x, y, w, h, amp) {
+  const p = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  for (let i = 0; i < 4; i++) line(p[i][0], p[i][1], p[(i + 1) % 4][0], p[(i + 1) % 4][1], amp);
+}
+function circle(cx, cy, r) {
+  for (let p = 0; p < 2; p++) {
+    pen(p ? 1 : 1.7, p ? .4 : .85);
+    ctx.beginPath();
+    const n = 14, off = hash(jc++) * 6.283;
+    for (let i = 0; i <= n + 1; i++) {
+      const a = off + i / n * 6.283, rr = r + J(1.6);
+      ctx.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr);
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function hatch(x, y, w, h, step = 7) {
+  pen(1, .35);
+  for (let i = 0; i < w + h; i += step) {
+    let sx = x + i, sy = y, ex = x + i - h, ey = y + h;
+    if (sx > x + w) { const d = sx - (x + w); sx -= d; sy += d; }
+    if (ex < x) { const d = x - ex; ex += d; ey -= d; }
+    if (sy >= ey) continue;
+    ctx.beginPath(); ctx.moveTo(sx + J(.8), sy + J(.8)); ctx.lineTo(ex + J(.8), ey + J(.8)); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function hatchCircle(cx, cy, r, step) {
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.283); ctx.clip();
+  hatch(cx - r, cy - r, r * 2, r * 2, step); ctx.restore();
+}
+function text(str, x, y, size, align = 'left', alpha = .85) {
+  ctx.font = size + 'px ' + FONT; ctx.textAlign = align; ctx.fillStyle = INK;
+  ctx.globalAlpha = alpha; ctx.fillText(str, x, y); ctx.globalAlpha = 1;
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ---------- sound (tiny synth, no files) ----------
+let AC = null, noiseBuf = null, muted = false;
+function ac() {
+  if (!AC) {
+    try { const C = globalThis.AudioContext || globalThis.webkitAudioContext; if (C) AC = new C(); } catch (e) {}
+    if (AC) {
+      noiseBuf = AC.createBuffer(1, AC.sampleRate, AC.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+  }
+  if (AC && AC.state === 'suspended') AC.resume();
+}
+function tone(freq, dur, type = 'square', vol = .05, slide = 0, delay = 0) {
+  if (!AC || muted) return;
+  const t = AC.currentTime + delay, o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + .02);
+}
+function noise(dur, vol = .1, cutoff = 2000, delay = 0) {
+  if (!AC || muted) return;
+  const t = AC.currentTime + delay, src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  src.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = cutoff;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(AC.destination); src.start(t); src.stop(t + dur + .02);
+}
+const sfx = {
+  shoot: () => tone(640, .07, 'square', .035, -380),
+  kill:  () => { noise(.18, .12, 900); tone(200, .16, 'sawtooth', .05, -140); },
+  hurt:  () => { noise(.35, .22, 500); tone(110, .35, 'sine', .16, -60); },
+  spit:  () => tone(300, .12, 'triangle', .05, 200),
+  rot:   () => tone(420, .03, 'triangle', .04),
+  lock:  () => tone(140, .06, 'square', .05, -40),
+  lines: n => { for (let i = 0; i < n + 2; i++) tone(440 * Math.pow(1.26, i), .12, 'triangle', .06, 0, i * .07); },
+  clear: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, .18, 'triangle', .06, 0, i * .09)); },
+  warn:  () => { tone(900, .09, 'square', .035); tone(900, .09, 'square', .035, 0, .14); },
+  vroom: () => { noise(.55, .16, 1400); tone(90, .5, 'sawtooth', .06, 90); },
+  bubble: () => { tone(700, .09, 'sine', .06, 500); tone(1000, .09, 'sine', .04, 400, .06); },
+  honk:  () => { tone(190, .35, 'sawtooth', .07); tone(240, .35, 'sawtooth', .05); },
+  over:  () => { [330, 262, 208, 165].forEach((f, i) => tone(f, .28, 'sawtooth', .06, -20, i * .18)); },
+};
+
+
+// ---------- tetris data ----------
+const SHAPES = {
+  I: [[1, 0], [1, 1], [1, 2], [1, 3]],
+  O: [[0, 0], [0, 1], [1, 0], [1, 1]],
+  T: [[0, 1], [1, 0], [1, 1], [1, 2]],
+  S: [[0, 1], [0, 2], [1, 0], [1, 1]],
+  Z: [[0, 0], [0, 1], [1, 1], [1, 2]],
+  J: [[0, 0], [1, 0], [1, 1], [1, 2]],
+  L: [[0, 2], [1, 0], [1, 1], [1, 2]],
+};
+const SIZE = { I: 4, O: 2, T: 3, S: 3, Z: 3, J: 3, L: 3 };
+let bag = [];
+function nextType() {
+  if (!bag.length) {
+    bag = Object.keys(SHAPES);
+    for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  }
+  return bag.pop();
+}
+function mkPiece(t) {
+  const cells = SHAPES[t].map(c => c.slice());
+  const minR = Math.min(...cells.map(c => c[0]));
+  return { t, n: SIZE[t], cells, x: Math.floor((BW - SIZE[t]) / 2), y: -minR };
+}
+const emptyRow = () => new Array(BW).fill(0);
+
+// ---------- game state ----------
+let state = 'start';   // start | play | over   (the tutorial runs inside 'play' with TUT = true)
+let TUT = false, tut = null;
+let S, P, Wv, T, enemies, bullets, eshots, cars, rbub, stains, popups, puffs, overT, deathWhy;
+const keys = {};
+const mouse = { x: 0, y: 0, down: false };
+
+function reset() {
+  S = { t: 0, kills: 0, lines: 0, score: 0, ammo: 12, gun: 0, hp: MAXHP, newRecs: [] };
+  P = { x: (RX0 + RX1) / 2, y: (RY0 + RY1) / 2, aim: 0, cd: 0, inv: 0 };
+  Wv = { n: 1, queue: 0, spawnT: 0, phase: 'fight', brk: 0, banner: '', bannerT: 0, carT: 6, bubT: 10, jay: 0, jayQ: 0 };
+  startWave();
+  T = { board: Array.from({ length: BH }, emptyRow), cur: null, next: null, timer: 0, softBlock: true, bub: [], bubT: 7 };
+  T.cur = mkPiece(nextType()); T.next = mkPiece(nextType());
+  enemies = []; bullets = []; eshots = []; cars = []; rbub = []; stains = []; popups = []; puffs = [];
+  overT = 0; deathWhy = '';
+}
+function startWave() {
+  Wv.phase = 'fight';
+  Wv.queue = Math.min(24, 2 + Math.round(1.6 * Wv.n));
+  Wv.spawnT = 1.5;
+  Wv.jayQ = Wv.n % 3 === 0 ? Wv.n / 3 : 0;   // wave 3: one Jay, wave 6: two, wave 9: three...
+  Wv.jay = 3;
+  Wv.banner = 'wave ' + Wv.n; Wv.bannerT = 1.4;
+}
+reset();
+
+function splat(x, y, red) {
+  const n = red ? 16 : 10;
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * 6.283, sp = rnd(40, red ? 210 : 150);
+    if (stains.length > 500) stains.shift();
+    stains.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: rnd(2, red ? 6 : 5), t: 0, life: rnd(14, 22), red });
+  }
+}
+const popup = (s, x, y) => popups.push({ s, x, y, t: 1.4 });
+
+// ---------- shooter logic ----------
+function spawnEnemy() {
+  let x, y, tries = 0;
+  do {
+    const side = Math.floor(Math.random() * 4);
+    if (side === 0) { x = RX0 + 12; y = rnd(RY0 + 12, RY1 - 12); }
+    else if (side === 1) { x = RX1 - 12; y = rnd(RY0 + 12, RY1 - 12); }
+    else if (side === 2) { y = RY0 + 12; x = rnd(RX0 + 12, RX1 - 12); }
+    else { y = RY1 - 12; x = rnd(RX0 + 12, RX1 - 12); }
+  } while (Math.hypot(x - P.x, y - P.y) < 130 && ++tries < 8);
+  const base = Math.min(95, 30 + Wv.n * 4);
+  if (Math.random() < .3) enemies.push({ x, y, hp: 1, r: 11, sp: base * .8, flash: 0, spit: true, fire: rnd(1, 2.2) });
+  else if (Wv.n >= 3 && Math.random() < .2) enemies.push({ x, y, hp: 3, r: 15, sp: base * .7, flash: 0 });
+  else enemies.push({ x, y, hp: 1, r: 11, sp: base * rnd(.85, 1.15), flash: 0 });
+}
+
+function spawnJay() {
+  const side = Math.floor(Math.random() * 4);
+  let x, y;
+  if (side === 0) { x = RX0 + 26; y = rnd(RY0 + 26, RY1 - 26); }
+  else if (side === 1) { x = RX1 - 26; y = rnd(RY0 + 26, RY1 - 26); }
+  else if (side === 2) { y = RY0 + 26; x = rnd(RX0 + 26, RX1 - 26); }
+  else { y = RY1 - 26; x = rnd(RX0 + 26, RX1 - 26); }
+  const k = Math.floor(Wv.n / 3), hp = 12 + 2 * (k - 1);
+  enemies.push({ boss: true, x, y, r: 24, hp, maxhp: hp, sp: 125 + 4 * (k - 1), ang: Math.atan2(P.y - y, P.x - x), flash: 0 });
+  if (Wv.jayQ === k) { Wv.banner = k > 1 ? 'JAYS arrive!' : 'JAY arrives!'; Wv.bannerT = 2; }
+  sfx.honk();
+}
+
+// ---------- tetris logic ----------
+function fits(cells, x, y) {
+  for (const [r, c] of cells) {
+    const rr = y + r, cc = x + c;
+    if (cc < 0 || cc >= BW || rr >= BH) return false;
+    if (rr >= 0 && T.board[rr][cc]) return false;
+  }
+  return true;
+}
+function fixCur() {          // lift the falling piece out of anything that grew under it
+  let n = 0;
+  while (!fits(T.cur.cells, T.cur.x, T.cur.y) && n++ < 4) T.cur.y--;
+  if (!fits(T.cur.cells, T.cur.x, T.cur.y)) die('The stack hit the ceiling.');
+}
+function tMove(dx) { if (fits(T.cur.cells, T.cur.x + dx, T.cur.y)) T.cur.x += dx; }
+function tRotate() {
+  const cells = T.cur.cells.map(([r, c]) => [c, T.cur.n - 1 - r]);
+  for (const dy of [0, -1]) for (const dx of [0, -1, 1, -2, 2]) {
+    if (fits(cells, T.cur.x + dx, T.cur.y + dy)) { T.cur.cells = cells; T.cur.x += dx; T.cur.y += dy; sfx.rot(); return; }
+  }
+}
+function ghostY() { let y = T.cur.y; while (fits(T.cur.cells, T.cur.x, y + 1)) y++; return y; }
+
+function tLock() {
+  for (const [r, c] of T.cur.cells) {
+    const rr = T.cur.y + r;
+    if (rr < 0) return die('The stack hit the ceiling.');
+    T.board[rr][T.cur.x + c] = 1;
+  }
+  for (const [r, c] of T.cur.cells) {
+    const i = T.bub.findIndex(b => b.r === T.cur.y + r && b.c === T.cur.x + c);
+    if (i >= 0) { T.bub.splice(i, 1); S.ammo = Math.min(MAXAMMO, S.ammo + 3); S.score += 20; popup('+3 ammo', 230, 76); sfx.bubble(); if (TUT) tut.gotAmmo = true; }
+  }
+  const fullIdx = [];
+  T.board.forEach((row, i) => { if (row.every(Boolean)) fullIdx.push(i); });
+  const full = fullIdx.length;
+  if (full) {
+    for (const b of T.bub) b.r += fullIdx.filter(i => i > b.r).length;
+    T.board = T.board.filter(row => !row.every(Boolean));
+    while (T.board.length < BH) T.board.unshift(emptyRow());
+    const ammo = [0, 6, 12, 18, 20][full];
+    S.ammo = Math.min(MAXAMMO, S.ammo + ammo); S.lines += full;
+    S.score += [0, 40, 100, 200, 400][full];
+    popup('+' + ammo + ' ammo', 230, 100); sfx.lines(full);
+    if (full >= 3 && S.hp < MAXHP) { S.hp++; popup('+1 hp', 230, 124); }
+  } else sfx.lock();
+  T.cur = T.next; T.next = mkPiece(nextType());
+  T.timer = 0; T.softBlock = true;
+  if (!fits(T.cur.cells, T.cur.x, T.cur.y)) die('The stack hit the ceiling.');
+}
+function clearOneRow() {       // room bubble: clear the lowest row of the stack
+  let idx = -1;
+  for (let i = BH - 1; i >= 0; i--) if (T.board[i].some(Boolean)) { idx = i; break; }
+  if (idx < 0) return false;
+  T.board.splice(idx, 1); T.board.unshift(emptyRow());
+  for (const b of T.bub) if (b.r < idx) b.r++;
+  S.lines++; S.score += 40;
+  return true;
+}
+function spawnTBub() {          // tetris bubble: sits on top of the stack, covering it with a piece pops it
+  const c = Math.floor(Math.random() * BW);
+  let top = 0; while (top < BH && !T.board[top][c]) top++;
+  const r = top - 1;
+  if (r < 6 || T.bub.some(b => b.r === r && b.c === c)) return;
+  T.bub.push({ r, c });
+}
+function addJunkRow() {
+  if (T.board[0].some(Boolean)) return die('The stack hit the ceiling.');
+  T.board.shift();
+  for (const b of T.bub) b.r--;
+  T.bub = T.bub.filter(b => b.r >= 0);
+  const row = new Array(BW).fill(2); row[Math.floor(Math.random() * BW)] = 0;
+  T.board.push(row);
+  fixCur();
+}
+function clearBottom(n) {
+  let had = 0;
+  for (let i = 0; i < n; i++) if (T.board[BH - 1 - i].some(Boolean)) had++;
+  T.board.splice(BH - n, n);
+  for (let i = 0; i < n; i++) T.board.unshift(emptyRow());
+  fixCur();
+  return had;
+}
+
+// ---------- update ----------
+function die(why) {
+  if (TUT) { tutResetBoard(); return; }              // no game over while practising
+  if (state !== 'play') return;
+  state = 'over'; deathWhy = why; overT = 0; sfx.over();
+  S.newRecs = [];
+  for (const k in rec) if (S[k] > rec[k]) { rec[k] = S[k]; S.newRecs.push(k); }
+  try { localStorage.setItem(REC_KEY, JSON.stringify(rec)); } catch (e) {}
+}
+
+const GUNS = [{ cd: .4, a: [0] }, { cd: .28, a: [0] }, { cd: .28, a: [-.07, .07] }, { cd: .26, a: [-.2, 0, .2] }];
+function update(dt) {
+  S.t += dt;
+  if (TUT) tutUpdate(dt);
+  const gl = S.lines >= 20 ? 3 : S.lines >= 10 ? 2 : S.lines >= 5 ? 1 : 0;
+  if (gl > S.gun) { S.gun = gl; popup('gun upgraded!', 230, 200); sfx.clear(); }
+  P.cd -= dt; P.inv -= dt;
+  Wv.bannerT -= dt;
+  for (const p of popups) { p.t -= dt; p.y -= 18 * dt; }
+  popups = popups.filter(p => p.t > 0);
+  for (const b of stains) { b.t += dt; const f = Math.pow(.02, dt); b.vx *= f; b.vy *= f; b.x += b.vx * dt; b.y += b.vy * dt; }
+  stains = stains.filter(b => b.t < b.life);
+  for (const p of puffs) p.t -= dt;
+  puffs = puffs.filter(p => p.t > 0);
+
+  if (Wv.phase === 'fight' && Wv.jayQ > 0) { Wv.jay -= dt; if (Wv.jay <= 0) { spawnJay(); Wv.jayQ--; Wv.jay = 2; } }
+  // wave director
+  if (Wv.phase === 'fight') {
+    if (Wv.queue > 0) {
+      Wv.spawnT -= dt;
+      if (Wv.spawnT <= 0) { spawnEnemy(); Wv.queue--; Wv.spawnT = Math.max(.5, 1.7 - Wv.n * .1); }
+    } else if (!enemies.length && Wv.jayQ <= 0) {
+      Wv.phase = 'break'; Wv.brk = 5;
+      S.score += 50 * Wv.n;
+      if (S.hp < MAXHP) S.hp++;
+      S.ammo = Math.min(MAXAMMO, S.ammo + 6);
+      Wv.banner = 'room cleared!'; Wv.bannerT = 2.5; sfx.clear();
+      popup('+1 hp  +6 ammo', 230, 150);
+    }
+  } else {
+    Wv.brk -= dt;
+    if (Wv.brk <= 0) { Wv.n++; startWave(); }
+  }
+  if (state !== 'play') return;
+
+  // player movement
+  let mx = 0, my = 0;
+  if (keys.KeyA) mx--; if (keys.KeyD) mx++; if (keys.KeyW) my--; if (keys.KeyS) my++;
+  if (!mx && !my && mouse.down) {          // backup: hold the mouse to walk toward the cursor
+    const dx = mouse.x - P.x, dy = mouse.y - P.y, d = Math.hypot(dx, dy);
+    if (d > 6) { mx = dx / d; my = dy / d; }
+  }
+  if (mx || my) {
+    const l = Math.hypot(mx, my);
+    P.x = Math.max(RX0 + 12, Math.min(RX1 - 12, P.x + mx / l * 190 * dt));
+    P.y = Math.max(RY0 + 12, Math.min(RY1 - 12, P.y + my / l * 190 * dt));
+  }
+
+  // enemies chase
+  for (const e of enemies) {
+    const dx = P.x - e.x, dy = P.y - e.y, l = Math.hypot(dx, dy) || 1;
+    if (e.boss) {                        // Jay drives like a car: limited turning, always coming for you
+      let da = Math.atan2(dy, dx) - e.ang; da = Math.atan2(Math.sin(da), Math.cos(da));
+      e.ang += Math.max(-1.7 * dt, Math.min(1.7 * dt, da));
+      e.x = Math.max(RX0 + e.r, Math.min(RX1 - e.r, e.x + Math.cos(e.ang) * e.sp * dt));
+      e.y = Math.max(RY0 + e.r, Math.min(RY1 - e.r, e.y + Math.sin(e.ang) * e.sp * dt));
+      e.flash -= dt;
+      continue;
+    }
+    let dir = 1;
+    if (e.spit) {                        // spitters keep their distance and shoot
+      if (l < 130) dir = -1; else if (l < 190) dir = 0;
+      e.fire -= dt;
+      if (e.fire <= 0) {
+        e.fire = Math.max(1.3, 2.4 - Wv.n * .08);
+        eshots.push({ x: e.x, y: e.y, vx: dx / l * 150, vy: dy / l * 150 }); sfx.spit();
+      }
+    }
+    e.x = Math.max(RX0 + e.r, Math.min(RX1 - e.r, e.x + dx / l * e.sp * dir * dt));
+    e.y = Math.max(RY0 + e.r, Math.min(RY1 - e.r, e.y + dy / l * e.sp * dir * dt));
+    e.flash -= dt;
+  }
+  for (let i = 0; i < enemies.length; i++) for (let j = i + 1; j < enemies.length; j++) {
+    const a = enemies[i], b = enemies[j];
+    if (a.boss || b.boss) continue;
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, min = a.r + b.r - 2;
+    if (d < min) { const k = (min - d) / 2 / d; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; }
+  }
+
+  // auto-aim + fire
+  let tgt = null, td = 1e9;
+  for (const e of enemies) { const d = Math.hypot(e.x - P.x, e.y - P.y); if (d < td) { td = d; tgt = e; } }
+  if (tgt) {
+    P.aim = Math.atan2(tgt.y - P.y, tgt.x - P.x);
+    if (P.cd <= 0 && S.ammo > 0) {
+      const g = GUNS[S.gun];
+      S.ammo--; P.cd = g.cd; sfx.shoot();
+      for (const da of g.a) bullets.push({ x: P.x, y: P.y, vx: Math.cos(P.aim + da) * 480, vy: Math.sin(P.aim + da) * 480 });
+    }
+  }
+
+  // bullets
+  for (const b of bullets) {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    for (const e of enemies) {
+      if (e.hp > 0 && Math.hypot(e.x - b.x, e.y - b.y) < e.r + 3) {
+        e.hp--; e.flash = .1; b.dead = true;
+        if (e.hp <= 0) {
+          S.kills++; S.score += e.boss ? 200 : 10; puffs.push({ x: e.x, y: e.y, t: .35 }); splat(e.x, e.y, false); sfx.kill();
+          if (e.boss) { splat(e.x, e.y, false); splat(e.x, e.y, false); popup('JAY down! +200', 230, 130); sfx.clear(); }
+        }
+        break;
+      }
+    }
+    if (b.x < RX0 || b.x > RX1 || b.y < RY0 || b.y > RY1) b.dead = true;
+  }
+  bullets = bullets.filter(b => !b.dead);
+  enemies = enemies.filter(e => e.hp > 0);
+
+  // contact: enemy bursts, you lose hp and a junk row lands in tetris
+  for (const e of enemies) {
+    if (P.inv <= 0 && Math.hypot(e.x - P.x, e.y - P.y) < e.r + (e.boss ? 6 : 9)) {
+      if (!e.boss) { e.hp = 0; puffs.push({ x: e.x, y: e.y, t: .35 }); splat(e.x, e.y, false); }
+      if (!hurt()) return;
+    }
+  }
+  enemies = enemies.filter(e => e.hp > 0);
+
+  // enemy shots: dodge them!
+  for (const b of eshots) {
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < RX0 || b.x > RX1 || b.y < RY0 || b.y > RY1) b.dead = true;
+    else if (P.inv <= 0 && Math.hypot(b.x - P.x, b.y - P.y) < 13) { b.dead = true; if (!hurt()) return; }
+  }
+  eshots = eshots.filter(b => !b.dead);
+
+  // cars: a dashed lane warns you, then a car runs the lane
+  if (Wv.phase === 'fight') {
+    Wv.carT -= dt;
+    if (Wv.carT <= 0) {
+      spawnCar(); if (Wv.n >= 5 && Math.random() < .4) spawnCar();
+      sfx.warn();
+      Wv.carT = Math.max(3.5, 9 - Wv.n * .5) * rnd(.8, 1.2);
+    }
+  }
+  for (const c of cars) {
+    if (c.warn > 0) { c.warn -= dt; if (c.warn <= 0) sfx.vroom(); continue; }
+    c.x += c.vx * dt; c.y += c.vy * dt;
+    const hx = c.h ? 40 : 19, hy = c.h ? 19 : 40;
+    if (P.inv <= 0 && Math.abs(c.x - P.x) < hx + 8 && Math.abs(c.y - P.y) < hy + 8) { if (!hurt()) return; }
+    if (c.x < RX0 - 80 || c.x > RX1 + 80 || c.y < RY0 - 80 || c.y > RY1 + 80) c.dead = true;
+  }
+  cars = cars.filter(c => !c.dead);
+
+  // room bubbles: touch one to clear a line on the tetris stack
+  if (Wv.phase === 'fight') {
+    Wv.bubT -= dt;
+    if (Wv.bubT <= 0) {
+      if (!rbub.length && T.board[BH - 1].some(Boolean)) { rbub.push({ x: rnd(RX0 + 30, RX1 - 30), y: rnd(RY0 + 30, RY1 - 30), t: 0, life: 10 }); Wv.bubT = rnd(11, 16); }
+      else Wv.bubT = 3;
+    }
+  }
+  for (const b of rbub) {
+    b.t += dt;
+    if (Math.hypot(b.x - P.x, b.y - P.y) < 24) { b.dead = true; sfx.bubble(); popup(clearOneRow() ? 'line cleared!' : 'stack is empty', 230, 100); if (TUT) tut.gotLine = true; }
+    else if (b.t > b.life) b.dead = true;
+  }
+  rbub = rbub.filter(b => !b.dead);
+  // tetris bubbles: appear on top of the stack
+  T.bubT -= dt;
+  if (T.bubT <= 0) { T.bubT = rnd(9, 14); if (T.bub.length < 2) spawnTBub(); }
+
+  // tetris gravity
+  const iv = (keys.ArrowDown && !T.softBlock) ? .04 : Math.max(.12, Math.pow(.99, S.t));
+  if (!(TUT && tut.freeze)) T.timer += dt;
+  while (T.timer >= iv && state === 'play') {
+    T.timer -= iv;
+    if (fits(T.cur.cells, T.cur.x, T.cur.y + 1)) T.cur.y++;
+    else { tLock(); break; }
+  }
+}
+
+function spawnCar() {
+  const h = Math.random() < .5, sign = Math.random() < .5 ? 1 : -1;
+  const warn = Math.max(.7, 1.3 - Wv.n * .04), sp = 480 + Math.min(200, Wv.n * 15);
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  if (h) {
+    const y = cl(P.y, RY0 + 22, RY1 - 22);
+    cars.push({ h, sign, warn, x: sign > 0 ? RX0 - 60 : RX1 + 60, y, vx: sign * sp, vy: 0 });
+  } else {
+    const x = cl(P.x, RX0 + 22, RX1 - 22);
+    cars.push({ h, sign, warn, x, y: sign > 0 ? RY0 - 60 : RY1 + 60, vx: 0, vy: sign * sp });
+  }
+}
+
+function hurt() {
+  P.inv = 1; S.hp--;
+  splat(P.x, P.y, true); sfx.hurt();
+  if (TUT) { tut.hurt = true; if (S.hp <= 1) S.hp = 2; }
+  popup('ouch! junk row', 230, 100);
+  if (S.hp <= 0) { die('You were overrun.'); return false; }
+  addJunkRow();
+  return state === 'play';
+}
+
+function start() { TUT = false; tut = null; reset(); state = 'play'; }
+
+// ---------- drawing ----------
+function drawRules() {
+  ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.globalAlpha = .07;
+  for (let y = 64; y < H; y += 34) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+  line(412, 10, 412, H - 10, 1);   // the fold between the pages
+}
+
+function drawJay(e) {
+  ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.ang);
+  if (e.flash > 0) rect(-48, -25, 96, 50, 1.5);
+  rect(-45, -22, 90, 44, 1.2);
+  hatch(-45, -22, 90, 44, 4);
+  line(18, -18, 18, 18, .5); line(-6, -18, -6, 18, .4);
+  for (const dx of [-28, 28]) { circle(dx, -22, 7); circle(dx, 22, 7); }
+  circle(45, -11, 3); circle(45, 11, 3);
+  ctx.restore();
+  text('JAY', e.x, e.y - 48, 17, 'center', .9);
+  ctx.fillStyle = INK; ctx.globalAlpha = .7;
+  ctx.fillRect(e.x - 27, e.y - 42, 54 * Math.max(0, e.hp) / e.maxhp, 4); ctx.globalAlpha = 1;
+  rect(e.x - 28, e.y - 43, 56, 6, .5);
+}
+
+function drawEnemy(e) {
+  if (e.boss) return drawJay(e);
+  if (e.spit) {
+    const r = e.r + 2;
+    poly([[e.x, e.y - r], [e.x + r, e.y], [e.x, e.y + r], [e.x - r, e.y]]);
+    line(e.x - r / 2, e.y, e.x + r / 2, e.y, .6); line(e.x, e.y - r / 2, e.x, e.y + r / 2, .6);
+    return;
+  }
+  if (e.flash > 0) { circle(e.x, e.y, e.r + 3); }
+  circle(e.x, e.y, e.r);
+  hatchCircle(e.x, e.y, e.r, e.hp > 1 ? 4 : 7);
+  circle(e.x - e.r * .35, e.y - 2, 1.4); circle(e.x + e.r * .35, e.y - 2, 1.4);
+}
+
+function drawCars() {
+  ctx.save(); ctx.beginPath(); ctx.rect(RX0 - 1, RY0 - 1, RX1 - RX0 + 2, RY1 - RY0 + 2); ctx.clip();
+  for (const c of cars) {
+    if (c.warn > 0) {                       // dashed lane + blinking warning
+      fade = Math.floor(S.t * 8) % 2 ? 1 : .45;
+      if (c.h) {
+        for (let x = RX0 + 6; x < RX1 - 10; x += 28) { line(x, c.y - 24, x + 14, c.y - 24, .5); line(x, c.y + 24, x + 14, c.y + 24, .5); }
+        text('!', c.sign > 0 ? RX0 + 16 : RX1 - 16, c.y + 9, 28, 'center', 1);
+      } else {
+        for (let y = RY0 + 6; y < RY1 - 10; y += 28) { line(c.x - 24, y, c.x - 24, y + 14, .5); line(c.x + 24, y, c.x + 24, y + 14, .5); }
+        text('!', c.x, c.sign > 0 ? RY0 + 30 : RY1 - 10, 28, 'center', 1);
+      }
+      fade = 1;
+    } else {                                // the car itself
+      const w = c.h ? 80 : 38, h = c.h ? 38 : 80, x = c.x - w / 2, y = c.y - h / 2;
+      rect(x, y, w, h, 1);
+      hatch(x, y, w, h, 5);
+      if (c.h) {
+        const fx = c.x + c.sign * 20;       // windscreen at the front
+        line(fx, y + 4, fx, y + h - 4, .5);
+        for (const dx of [-24, 24]) { circle(c.x + dx, y, 6); circle(c.x + dx, y + h, 6); }
+      } else {
+        const fy = c.y + c.sign * 20;
+        line(x + 4, fy, x + w - 4, fy, .5);
+        for (const dy of [-24, 24]) { circle(x, c.y + dy, 6); circle(x + w, c.y + dy, 6); }
+      }
+    }
+  }
+  ctx.restore();
+}
+
+function drawRoom() {
+  rect(RX0, RY0, RX1 - RX0, RY1 - RY0, 1.6);
+  text('gun lv ' + (S.gun + 1) + '', RX0 + 8, RY0 + 20, 13, 'left', .55);
+  // blood: red when you're hit, green where enemies die (both fade)
+  for (const b of stains) {
+    ctx.globalAlpha = Math.min(1, (b.life - b.t) / (b.life * .8)) * .75;
+    ctx.fillStyle = b.red ? 'rgb(176,32,32)' : 'rgb(72,150,56)';
+    ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  for (const b of rbub) {              // line bubbles
+    if (b.t > b.life - 2 && Math.floor(S.t * 6) % 2) continue;
+    const y = b.y + Math.sin(S.t * 3 + b.x) * 3;
+    ctx.globalAlpha = .3; ctx.fillStyle = 'rgb(70,140,210)';
+    ctx.beginPath(); ctx.arc(b.x, y, 13, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+    penColor = '#2f6fb5';
+    circle(b.x, y, 13); line(b.x - 8, y - 5, b.x - 5, y - 9, .3);
+    for (const dy of [-4, 0, 4]) line(b.x - 5, y + dy, b.x + 5, y + dy, .3);
+    penColor = INK;
+    text('line', b.x, y + 27, 12, 'center', .7);
+  }
+  // puffs
+  for (const p of puffs) { const s = 5 + (.35 - p.t) * 40; line(p.x - s, p.y - s, p.x + s, p.y + s, .8); line(p.x - s, p.y + s, p.x + s, p.y - s, .8); }
+  enemies.forEach(drawEnemy);
+  // bullets
+  for (const b of bullets) line(b.x, b.y, b.x - b.vx * .018, b.y - b.vy * .018, .4);
+  for (const b of eshots) circle(b.x, b.y, 3.5);
+  drawCars();
+  // player
+  if (P.inv <= 0 || Math.floor(P.inv * 10) % 2) {
+    circle(P.x, P.y, 10);
+    circle(P.x, P.y, 2);
+    line(P.x, P.y, P.x + Math.cos(P.aim) * 19, P.y + Math.sin(P.aim) * 19, .6);
+  }
+  if (S.ammo <= 0 && Math.floor(S.t * 3) % 2) text('out of ammo!', (RX0 + RX1) / 2, RY1 - 14, 18, 'center', .8);
+  if (Wv.bannerT > 0) text(Wv.banner, (RX0 + RX1) / 2, 150, 40, 'center', Math.min(1, Wv.bannerT) * .8);
+  for (const p of popups) text(p.s, p.x, p.y, 19, 'center', Math.min(1, p.t) * .9);
+}
+
+function drawCell(c, r, kind) {
+  const x = BX + c * CELL, y = BY + r * CELL;
+  rect(x + 1, y + 1, CELL - 2, CELL - 2, .8);
+  if (kind === 1) hatch(x + 1, y + 1, CELL - 2, CELL - 2, 6);
+  else if (kind === 2) { line(x + 3, y + 3, x + CELL - 3, y + CELL - 3, .6); line(x + 3, y + CELL - 3, x + CELL - 3, y + 3, .6); }
+  else if (kind === 3) line(x + 4, y + CELL - 4, x + CELL - 4, y + 4, .6);
+}
+
+function drawTetris() {
+  rect(BX, BY, BW * CELL, BH * CELL, 1.6);
+  for (let r = 0; r < BH; r++) for (let c = 0; c < BW; c++) if (T.board[r][c]) drawCell(c, r, T.board[r][c]);
+  if (state === 'play' || state === 'start') {
+    const gy = ghostY();
+    fade = .3;
+    for (const [r, c] of T.cur.cells) if (gy + r >= 0) drawCell(T.cur.x + c, gy + r, 0);
+    fade = 1;
+    for (const [r, c] of T.cur.cells) if (T.cur.y + r >= 0) drawCell(T.cur.x + c, T.cur.y + r, 3);
+  }
+  for (const b of T.bub) {             // ammo bubbles sitting on the stack
+    const x = BX + b.c * CELL + CELL / 2, y = BY + b.r * CELL + CELL / 2 + Math.sin(S.t * 3 + b.c) * 1.5;
+    ctx.fillStyle = 'rgba(222,168,40,.92)';        // a brass bullet
+    ctx.beginPath(); ctx.moveTo(x - 4, y + 8); ctx.lineTo(x - 4, y - 1);
+    ctx.quadraticCurveTo(x - 4, y - 9, x, y - 10); ctx.quadraticCurveTo(x + 4, y - 9, x + 4, y - 1);
+    ctx.lineTo(x + 4, y + 8); ctx.closePath(); ctx.fill();
+    penColor = '#6b4a10';
+    line(x - 4, y + 8, x + 4, y + 8, .3); line(x - 4, y + 8, x - 4, y - 1, .3); line(x + 4, y + 8, x + 4, y - 1, .3);
+    line(x - 4, y - 1, x - 2, y - 7, .2); line(x - 2, y - 7, x, y - 10, .2); line(x, y - 10, x + 2, y - 7, .2); line(x + 2, y - 7, x + 4, y - 1, .2);
+    line(x - 4, y + 3, x + 4, y + 3, .3);
+    penColor = INK;
+  }
+  // next piece
+  text('next', 740, 72, 18, 'center', .7);
+  for (const [r, c] of T.next.cells) {
+    const x = 700 + c * 14 + (T.next.t === 'I' ? 0 : 7), y = 84 + r * 14;
+    rect(x, y, 13, 13, .6);
+  }
+}
+
+function drawHUD() {
+  // left page header
+  {
+    const bx = RX0, by = 26, bw = 140, bh = 16;
+    ctx.fillStyle = 'rgba(190,36,36,.8)';
+    ctx.fillRect(bx + 2, by + 2, (bw - 4) * Math.max(0, S.hp) / MAXHP, bh - 4);
+    rect(bx, by, bw, bh, .8);
+    for (let i = 1; i < MAXHP; i++) line(bx + bw * i / MAXHP, by + 3, bx + bw * i / MAXHP, by + bh - 3, .3);
+  }
+  text('ammo ' + S.ammo + '/' + MAXAMMO, 250, 42, 22, 'center', S.ammo > 0 ? .85 : .5);
+  text(TUT ? 'practice' : 'wave ' + Wv.n, RX1, 42, 22, 'right', .85);
+  // right page header + sidebar
+  text('tetris', BX + BW * CELL / 2, 34, 22, 'center', .8);
+  text('score', 740, 170, 16, 'center', .6);
+  text(String(S.score), 740, 204, 32, 'center', .9);
+  text('lines ' + S.lines, 740, 238, 18, 'center', .7);
+  text('kills ' + S.kills, 740, 262, 18, 'center', .7);
+  text('best score ' + rec.score, 740, 290, 14, 'center', .55);
+  text('best kills ' + rec.kills, 740, 308, 14, 'center', .55);
+  text('best lines ' + rec.lines, 740, 326, 14, 'center', .55);
+}
+
+// ---------- tutorial: the rules, played on the real two pages ----------
+const QR = ["111111101110011011111101001111111", "100000101111010010100011001000001", "101110100111000011010000001011101", "101110101101001010001011101011101", "101110100100001000001010101011101", "100000100100011000011010101000001", "111111101010101010101010101111111", "000000001100001001001010100000000", "101101110110101011110100001001011", "111011000010000010111111001101101", "011101101110101011000101011111001", "010110001001111100111000101101011", "000010110101100100110000110011000", "010001010000000011100000100100110", "010001101100001110000110101010100", "000111010101011010011100111001100", "111110110001110100111111011011100", "111011010001001101001101101011011", "111110111111101101001010111110110", "111010001110111110000011110010011", "010010110010010100101010010101100", "101110001100101101100101001000001", "000100110000011010000011001110011", "010010000011001010010010001101001", "100000100011010101000010111110011", "000000001111110101011001100011010", "111111101000001010011011101010000", "100000101101010010000101100011100", "101110100110101101001001111110100", "101110101100010000111111000101111", "101110101111110000110100001101000", "100000100100100111110000110111001", "111111101001001111100101000010100"];
+function drawQR(x, y, m) {
+  ctx.fillStyle = '#fff'; ctx.fillRect(x - 2 * m, y - 2 * m, (QR.length + 4) * m, (QR.length + 4) * m);
+  ctx.fillStyle = '#1f1f1f';
+  QR.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] === '1') ctx.fillRect(x + c * m, y + r * m, m, m); });
+}
+function keycap(x, y, label, w = 24) {
+  rect(x - w / 2, y - 12, w, 24, .7);
+  text(label, x, y + 5, 15, 'center', .85);
+}
+function keycapArrow(x, y, dir) {                      // dir: 0 right, 1 down, 2 left, 3 up
+  rect(x - 11, y - 11, 22, 22, .6);
+  const a = dir * Math.PI / 2, dx = Math.cos(a) * 6, dy = Math.sin(a) * 6;
+  line(x - dx, y - dy, x + dx, y + dy, .3);
+  line(x + dx, y + dy, x + dx - Math.cos(a - .7) * 5, y + dy - Math.sin(a - .7) * 5, .3);
+  line(x + dx, y + dy, x + dx - Math.cos(a + .7) * 5, y + dy - Math.sin(a + .7) * 5, .3);
+}
+function bulletIcon(x, y) {
+  ctx.fillStyle = 'rgba(222,168,40,.92)';
+  ctx.beginPath(); ctx.moveTo(x - 4, y + 8); ctx.lineTo(x - 4, y - 1);
+  ctx.quadraticCurveTo(x - 4, y - 9, x, y - 10); ctx.quadraticCurveTo(x + 4, y - 9, x + 4, y - 1);
+  ctx.lineTo(x + 4, y + 8); ctx.closePath(); ctx.fill();
+  penColor = '#6b4a10';
+  line(x - 4, y + 8, x + 4, y + 8, .3); line(x - 4, y + 8, x - 4, y - 1, .3); line(x + 4, y + 8, x + 4, y - 1, .3);
+  line(x - 4, y - 1, x - 2, y - 7, .2); line(x - 2, y - 7, x, y - 10, .2); line(x, y - 10, x + 2, y - 7, .2); line(x + 2, y - 7, x + 4, y - 1, .2);
+  line(x - 4, y + 3, x + 4, y + 3, .3);
+  penColor = INK;
+}
+function lineBubbleIcon(x, y) {
+  ctx.globalAlpha = .3; ctx.fillStyle = 'rgb(70,140,210)';
+  ctx.beginPath(); ctx.arc(x, y, 13, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+  penColor = '#2f6fb5';
+  circle(x, y, 13); line(x - 8, y - 5, x - 5, y - 9, .3);
+  for (const dy of [-4, 0, 4]) line(x - 5, y + dy, x + 5, y + dy, .3);
+  penColor = INK;
+}
+
+function tutResetBoard() {
+  T.board = Array.from({ length: BH }, emptyRow); T.bub = [];
+  T.cur = mkPiece(nextType()); T.next = mkPiece(nextType()); T.timer = 0;
+}
+function tutClear() { enemies = []; bullets = []; eshots = []; cars = []; rbub = []; tutResetBoard(); }
+function tutGapRow() {                                  // bottom row full except a 4-wide gap
+  const g = Math.floor(Math.random() * 7);
+  for (let c = 0; c < BW; c++) T.board[BH - 1][c] = (c < g || c >= g + 4) ? 1 : 0;
+}
+
+const STEPS = [
+  { title: 'move', head: ['the left page: you walk,', 'and shoot on your own.'],
+    rows: [{ keys: ['W', 'A', 'S', 'D'], label: 'walk around', flag: () => tut.moved > 150 }],
+    enter() { tutClear(); tut.freeze = true; tut.moved = 0; },
+    done: () => tut.moved > 150 },
+  { title: 'tetris', head: ['the right page: it falls on its own.'],
+    rows: [{ keys: ['<', '>'], label: 'move the piece', flag: () => tut.mv },
+           { keys: ['space'], label: 'rotate it', flag: () => tut.rot },
+           { keys: ['^'], label: 'drop it', flag: () => tut.drop }],
+    enter() { tutClear(); tut.freeze = false; tut.mv = tut.rot = tut.drop = false; },
+    done: () => tut.mv && tut.rot && tut.drop },
+  { title: 'ammo', head: ['out of ammo! drop the bar in the gap', 'to clear a line and load your gun.'],
+    rows: [],
+    enter() {
+      tutClear(); S.ammo = 0; tutGapRow();
+      T.cur = mkPiece('I'); tut.piece = T.cur; tut.lines0 = S.lines; tut.kills0 = S.kills;
+      enemies.push({ x: RX1 - 60, y: (RY0 + RY1) / 2, hp: 1, r: 11, sp: 0, flash: 0 });
+    },
+    tick() {
+      if (T.cur !== tut.piece) {                         // a piece landed: if no line, set the puzzle up again
+        if (S.lines === tut.lines0) { T.board = Array.from({ length: BH }, emptyRow); tutGapRow(); T.cur = mkPiece('I'); }
+        tut.piece = T.cur;
+      }
+    },
+    done: () => S.kills > tut.kills0 },
+  { title: 'hits', head: ['let it touch you.', 'a hit costs a heart and adds a junk row.'],
+    rows: [],
+    enter() {
+      tutClear(); S.ammo = 0; tut.hurt = false;
+      const g = Math.floor(Math.random() * BW);
+      for (const r of [BH - 2, BH - 1]) for (let c = 0; c < BW; c++) T.board[r][c] = c === g ? 0 : 1;
+      enemies.push({ x: RX0 + 24, y: RY0 + 24, hp: 1, r: 11, sp: 45, flash: 0 });
+    },
+    done: () => tut.hurt },
+  { title: 'spitters', head: ['diamonds shoot. dodge,', 'then shoot back.'],
+    rows: [],
+    enter() {
+      tutClear(); S.ammo = 12; tut.kills0 = S.kills;
+      enemies.push({ x: RX1 - 40, y: RY0 + 70, hp: 1, r: 11, sp: 30, flash: 0, spit: true, fire: 1.5 });
+    },
+    tick() { if (S.ammo < 4) S.ammo = 8; },
+    done: () => S.kills > tut.kills0 },
+  { title: 'cars', head: ['a dashed lane means a car is coming.', 'step out of the lane!'],
+    rows: [],
+    enter() { tutClear(); tut.carSpawned = false; },
+    tick() { if (!tut.carSpawned && tut.t > 1) { spawnCar(); tut.carSpawned = true; } },
+    done: () => tut.carSpawned && cars.length === 0 },
+  { title: 'bubbles', head: [],
+    rows: [{ icon: 'bubble', label: 'walk into the blue bubble', flag: () => tut.gotLine },
+           { icon: 'bullet', label: 'cover the bullet with a piece', flag: () => tut.gotAmmo }],
+    enter() {
+      tutClear(); tut.gotLine = tut.gotAmmo = false;
+      for (let c = 0; c < BW; c++) T.board[BH - 1][c] = (c < 3 || c > 6) ? 1 : 0;
+      T.bub = [{ r: BH - 1, c: 4 }];
+      rbub.push({ x: rnd(RX0 + 60, RX1 - 60), y: rnd(RY0 + 160, RY1 - 60), t: 0, life: 1e9 });
+    },
+    tick() {
+      if (!tut.gotAmmo && !T.bub.length) {               // the bubble got buried: put a new one on the stack
+        const c = 3 + Math.floor(Math.random() * 4);
+        let top = 0; while (top < BH && !T.board[top][c]) top++;
+        if (top - 1 >= 4) T.bub.push({ r: top - 1, c });
+      }
+      if (!tut.gotLine && !rbub.length) rbub.push({ x: rnd(RX0 + 60, RX1 - 60), y: rnd(RY0 + 160, RY1 - 60), t: 0, life: 1e9 });
+    },
+    done: () => tut.gotLine && tut.gotAmmo },
+  { title: 'Jay', head: ['every third wave he shows up.', 'he soaks up a lot of bullets.'],
+    rows: [],
+    enter() {
+      tutClear(); S.ammo = 20;
+      enemies.push({ boss: true, x: RX1 - 50, y: RY0 + 50, r: 24, hp: 6, maxhp: 6, sp: 100, ang: Math.PI * .75, flash: 0 });
+    },
+    tick() { if (S.ammo < 4) S.ammo = 10; },
+    done: () => !enemies.length },
+];
+
+function startTut() {
+  reset(); TUT = true; state = 'play';
+  Wv.phase = 'tut'; Wv.brk = 1e9; Wv.bannerT = 0; Wv.queue = 0; Wv.jayQ = 0; T.bubT = 1e9;
+  tut = { step: 0, t: 0, doneT: 0, moved: 0, freeze: false };
+  STEPS[0].enter();
+}
+function nextStep() {
+  tut.step++; tut.t = 0; tut.doneT = 0; S.hp = MAXHP; tut.freeze = false;
+  if (tut.step < STEPS.length) STEPS[tut.step].enter();
+  else { tutClear(); tut.freeze = true; S.ammo = 0; }
+}
+let lastP = null;
+function tutUpdate(dt) {
+  if (lastP) tut.moved += Math.hypot(P.x - lastP[0], P.y - lastP[1]);
+  lastP = [P.x, P.y];
+  if (tut.step >= STEPS.length) return;
+  const st = STEPS[tut.step];
+  tut.t += dt;
+  if (st.tick) st.tick();
+  if (st.done()) { tut.doneT += dt; if (tut.doneT > .9) nextStep(); } else tut.doneT = 0;
+}
+
+function check(x, y) { line(x - 7, y, x - 2, y + 6, .3); line(x - 2, y + 6, x + 8, y - 7, .3); }
+function drawTut() {
+  if (tut.step >= STEPS.length) {                       // all done: the QR
+    panel(200, 80, 400, 340);
+    text('you got it!', 400, 135, 40, 'center', .9);
+    drawQR(400 - QR.length * 2.5, 160, 5);
+    text('scan to play', 400, 372, 20, 'center', .85);
+    text('Space to begin', 400, 402, 22, 'center', .9);
+    return;
+  }
+  const st = STEPS[tut.step];
+  const w = 350, h = 46 + st.head.length * 22 + st.rows.length * 32 + 26;
+  const x = RX0 + 8;
+  const y = (P.y < RY0 + h + 40) ? RY1 - 8 - h : RY0 + 8;      // stay out of your way
+  ctx.fillStyle = 'rgba(248,246,240,.9)'; ctx.fillRect(x, y, w, h);
+  rect(x, y, w, h, 1.2);
+  text(st.title, x + 14, y + 32, 28, 'left', .9);
+  text((tut.step + 1) + '/' + STEPS.length, x + w - 14, y + 28, 15, 'right', .55);
+  if (tut.doneT > 0) text('nice!', x + w - 56, y + 28, 20, 'right', .9);
+  st.head.forEach((l, i) => text(l, x + 14, y + 56 + i * 22, 17, 'left', .85));
+  st.rows.forEach((r, i) => {
+    const cy = y + 54 + st.head.length * 22 + i * 32 + 12;
+    let cx = x + 24;
+    if (r.keys) for (const k of r.keys) {
+      if ('<>^v'.includes(k)) { keycapArrow(cx, cy, { '>': 0, 'v': 1, '<': 2, '^': 3 }[k]); cx += 28; }
+      else if (k === 'space') { keycap(cx + 22, cy, 'space', 64); cx += 74; }
+      else { keycap(cx, cy, k); cx += 28; }
+    }
+    if (r.icon) { ctx.save(); ctx.translate(cx, cy); ctx.scale(.75, .75); (r.icon === 'bubble' ? lineBubbleIcon : bulletIcon)(0, 0); ctx.restore(); cx += 26; }
+    text(r.label, cx + 8, cy + 6, 17, 'left', .85);
+    if (r.flag && r.flag()) check(x + w - 28, cy);
+  });
+  text('Enter: skip step   Esc: skip tutorial', x + w / 2, y + h - 8, 12, 'center', .45);
+  drawQR(692, 376, 3);                                   // so anyone watching can play later
+  text('scan to play', 741, 492, 13, 'center', .6);
+}
+function panel(x, y, w, h) {
+  ctx.fillStyle = 'rgba(248,246,240,.93)'; ctx.fillRect(x, y, w, h);
+  rect(x, y, w, h, 1.5);
+}
+
+function render() {
+  jc = 0;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.drawImage(grain, 0, 0, W, H);
+  drawRules();
+  drawRoom();
+  drawTetris();
+  drawHUD();
+  if (TUT) drawTut();
+
+  if (state === 'start') {
+    panel(240, 170, 320, 160);
+    text('Two Pages', 400, 235, 56, 'center', .9);
+    text('press Space', 400, 290, 24, 'center', .8);
+  } else if (state === 'over') {
+    panel(220, 120, 360, 265);
+    text('scribbled out!', 400, 180, 44, 'center', .9);
+    text(deathWhy, 400, 212, 19, 'center', .75);
+    text('score ' + S.score, 400, 254, 30, 'center');
+    text('wave ' + Wv.n + '  ·  ' + S.kills + ' kills  ·  ' + S.lines + ' lines', 400, 284, 18, 'center', .7);
+    if (S.newRecs.length) text('new best ' + S.newRecs.join(' + ') + '!', 400, 310, 19, 'center', .9);
+    text('best: score ' + rec.score + ' · kills ' + rec.kills + ' · lines ' + rec.lines, 400, 334, 15, 'center', .65);
+    if (overT > .8) text('press Space to try again', 400, 366, 20, 'center', .9);
+  }
+}
+
+// ---------- input ----------
+addEventListener('keydown', e => {
+  const k = e.code;
+  if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab'].includes(k)) e.preventDefault();
+  keys[k] = true;
+  ac();
+  if (k === 'KeyM' && !e.repeat) { muted = !muted; popup(muted ? 'sound off' : 'sound on', 230, 100); }
+  if (TUT && state === 'play') {                     // tutorial-only keys
+    if (k === 'Escape') { start(); return; }
+    if (k === 'Enter') { if (!e.repeat && tut.step < STEPS.length) nextStep(); return; }
+    if (tut.step === STEPS.length) { if (k === 'Space' && !e.repeat) start(); return; }
+  }
+  if (k === 'Space' && state !== 'play') {
+    if (e.repeat) return;
+    if (state === 'start') startTut();
+    else if (overT > .8) start();
+  } else if (state === 'play') {
+    if (k === 'ArrowLeft') { tMove(-1); if (TUT) tut.mv = true; }
+    else if (k === 'ArrowRight') { tMove(1); if (TUT) tut.mv = true; }
+    else if ((k === 'Space' || k === 'Enter') && !e.repeat) { tRotate(); if (TUT) tut.rot = true; }
+    else if (k === 'ArrowUp' && !e.repeat) { T.cur.y = ghostY(); tLock(); if (TUT) tut.drop = true; }
+    else if (k === 'ArrowDown' && !e.repeat) T.softBlock = false;
+  }
+});
+addEventListener('keyup', e => {
+  keys[e.code] = false;
+  if (e.code === 'ArrowDown' && T) T.softBlock = false;
+});
+const mpos = e => { const r = cv.getBoundingClientRect(); mouse.x = (e.clientX - r.left) / r.width * W; mouse.y = (e.clientY - r.top) / r.height * H; };
+cv.addEventListener('mousedown', e => { ac(); mouse.down = true; mpos(e); });
+addEventListener('mousemove', mpos);
+addEventListener('mouseup', () => { mouse.down = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(ts) {
+  const dt = Math.min(.05, (ts - last) / 1000 || 0); last = ts;
+  boilT += dt; if (boilT > .12) { boil++; boilT = 0; }
+  if (state === 'play') update(dt); else if (state === 'over') overT += dt;
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
