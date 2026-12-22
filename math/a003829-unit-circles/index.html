@@ -333,7 +333,9 @@
 
 <section id="later-notes">
   <h2>Later notes (December 2026)</h2>
-  <p><strong>On the upper bound.</strong> The argument above for <code>a(9)≤20</code> is incomplete: one incidence pattern with 21 circles is not ruled out by it, so the table entry saying that no case survives does not cover that pattern. The 20-circle construction and its certificate are not affected. A computer-assisted proof of the upper bound that does treat this case is given by the <a href="https://github.com/fransys-code/math-theorems/tree/main/unit-circles-nine-points">fransys project</a>. It has not been peer reviewed or formalised.</p>
+  <p><strong>On the upper bound.</strong> The argument above for <code>a(9)≤20</code> is incomplete: one incidence pattern with 21 circles is not ruled out by it, so the table entry saying that no case survives does not cover that pattern. The 20-circle construction and its certificate are not affected. The <a href="https://github.com/fransys-code/math-theorems/tree/main/unit-circles-nine-points">fransys project</a> gives a computer-assisted proof of the upper bound that closes this case. We ran their programs, and we also re-checked the computer steps with our own code, written separately from theirs after reading their proof and code. Both confirm <code>a(9)=20</code>. The proof has not been peer reviewed or formalised.</p>
+  <p><strong>The case that was left.</strong> It is the 20-circle pattern above with the third internal triple <code>678</code> added, giving 21 triples. An exact linear rule (two unit circles through the same two points have centres mirrored in those points) leaves only 22 patterns with 21 circles and none with more. Exact algebra rules out 21 of them. This one survives that method, because its equations do have complex solutions, so an argument about real points is needed.</p>
+  <p><strong>How it is closed.</strong> The linear relations reduce the pattern to nine unit vectors, in three rows of three with the same row sum, plus three unit radius vectors for each of the circles <code>012</code>, <code>345</code> and <code>678</code>. Every relation then says that two triples of unit vectors have the same sum. A short lemma shows that this forces a particular circular order on the six vectors. There are 105,660 possible orderings of the nine vectors that satisfy the row relations, and for each of them at least one of the three circles cannot be placed. So the pattern cannot be realised, and no nine points carry 21 unit circles.</p>
   <p><strong>On the asymptotic question.</strong> Erdős Problem 104 asks about the growth of <code>a(n)</code>. A Lean proof that <code>a(n)=o(n²)</code>, produced by GPT-6.3 Astra in Epoch AI’s <a href="https://epoch.ai/benchmarks/frontiermath-erdos">FrontierMath Erdős</a> benchmark, is <a href="https://github.com/epoch-research/LeanOpenProblems-results/tree/main/runs/erdos-gpt-6.3-astra_max-01a269b4-94cd-723a-b0c3-a95c32da48f7/Erdos104.erdos_104/Submission">available here</a>.</p>
 </section>
 
@@ -354,7 +356,7 @@
 
 <section id="acknowledgements" class="ack">
   <h2>Acknowledgements</h2>
-  <p>ChatGPT 5.5 Pro and Codex were used in finding the construction, writing the manuscript, and organising it as a blog.</p>
+  <p>ChatGPT 5.5 Pro and Codex were used in finding the construction, writing the manuscript, and organising it as a blog. Claude (Anthropic), in Claude Code, was used for the December 2026 later notes: running the fransys programs, writing the separate check, and drafting the notes.</p>
 </section>
 </main>
 
