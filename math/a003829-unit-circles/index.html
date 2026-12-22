@@ -331,12 +331,19 @@
   </div>
 </section>
 
+<section id="later-notes">
+  <h2>Later notes (December 2026)</h2>
+  <p><strong>On the upper bound.</strong> The argument above for <code>a(9)≤20</code> is incomplete: one incidence pattern with 21 circles is not ruled out by it, so the table entry saying that no case survives does not cover that pattern. The 20-circle construction and its certificate are not affected. A computer-assisted proof of the upper bound that does treat this case is given by the <a href="https://github.com/fransys-code/math-theorems/tree/main/unit-circles-nine-points">fransys project</a>. It has not been peer reviewed or formalised.</p>
+  <p><strong>On the asymptotic question.</strong> Erdős Problem 104 asks about the growth of <code>a(n)</code>. A Lean proof that <code>a(n)=o(n²)</code>, produced by GPT-6.3 Astra in Epoch AI’s <a href="https://epoch.ai/benchmarks/frontiermath-erdos">FrontierMath Erdős</a> benchmark, is <a href="https://github.com/epoch-research/LeanOpenProblems-results/tree/main/runs/erdos-gpt-6.3-astra_max-01a269b4-94cd-723a-b0c3-a95c32da48f7/Erdos104.erdos_104/Submission">available here</a>.</p>
+</section>
+
 <section id="references">
   <h2>References and sources</h2>
   <ol class="ref-list">
     <li>N. J. A. Sloane, <a href="https://oeis.org/A003829">OEIS A003829</a>, “Maximal number of unit circles through n points in plane, each circle containing 3 of the points.” Includes the sequence <code>1,4,4,8,12,16</code>, the small-value table, and the Martin Fuller illustration link.</li>
     <li>OEIS, <a href="https://oeis.org/A003829/a003829.svg">Martin Fuller illustration of <code>a(3)</code> through <code>a(7)</code></a>. Used for the exact coordinate panel shown here for <code>n=7</code>.</li>
-    <li>Heiko Harborth and Ingrid Mengersen, “Point sets with many unit circles,” <em>Discrete Mathematics</em> 60 (1986), 193–197. This is the cited source for the exact small values through <code>n=7</code>.</li>
+    <li>Heiko Harborth and Ingrid Mengersen, “Point sets with many unit circles,” <em>Discrete Mathematics</em> 60 (1986), 193–197. This is the cited source for the exact small values through <code>n=7</code>. <a href="https://doi.org/10.1016/0012-365X(86)90011-7">doi:10.1016/0012-365X(86)90011-7</a></li>
+    <li>Heiko Harborth, “Einheitskreise in ebenen Punktmengen,” 3. Kolloquium über Diskrete Geometrie, Universität Salzburg, May 1985, 163–168. Gives the construction and upper-bound proof for <code>a(8)=16</code>. <a href="https://oeis.org/A003829/a003829.pdf">Scan on OEIS</a>.</li>
     <li>H. T. Croft, K. J. Falconer, and R. K. Guy, <em>Unsolved Problems in Geometry</em>, Springer, 1991, Problem F9. This records the classical small table including <code>f(8)=16</code> and asks for the next values.</li>
     <li>R. Pinchasi, “The Gallai–Sylvester theorem for pairwise-intersecting unit circles,” <em>Discrete &amp; Computational Geometry</em> 28 (2002), 607–624. Used for the one-slot improvement <code>a(n)≤floor((n(n−1)−1)/3)</code>.</li>
     <li>P. Erdős and G. Purdy, “Extremal problems in combinatorial geometry,” in <em>Handbook of Combinatorics</em>, North-Holland, 1995.</li>
