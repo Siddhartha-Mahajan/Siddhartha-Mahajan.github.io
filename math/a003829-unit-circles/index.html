@@ -306,22 +306,45 @@
 </section>
 
 <section id="extensions">
-  <h2>Two immediate extensions</h2>
-  <p>The nine-point construction also gives lower bounds for the next two values. If <code>A,B,C</code> lie on a unit circle centered at <code>Q</code>, put</p>
-  <div class="formula">D=A+B+C−2Q.</div>
-  <p>Then <code>ABD</code>, <code>ACD</code>, and <code>BCD</code> lie on unit circles with centers <code>A+B−Q</code>, <code>A+C−Q</code>, and <code>B+C−Q</code>. Completing the certified <code>012</code> circle gives <code>a(10)≥23</code>. Completing both <code>012</code> and <code>345</code> gives <code>a(11)≥26</code>.</p>
-  <h3>Selected further bounds</h3>
-  <p>The manuscript also records certified lower bounds from exact square- and triangular-lattice checks, together with the general Pinchasi upper bound used here.</p>
+  <h2>Bounds for more points (updated December 2026)</h2>
+  <p><strong><code>a(10)=25</code>.</strong> This is due to the <a href="https://github.com/techno-optimist/erdos-frontier-atlas/tree/main/certificates/erdos-104-ten">erdos-frontier-atlas</a>, which also gives <code>28≤a(11)≤32</code>. Its programs pass when we run them, and we checked the lower bounds with our own code; we did not re-implement its upper-bound searches. A preprint by <a href="https://zenodo.org/records/24786924">H. Huang</a> also treats ten points. These results are not peer reviewed.</p>
+  <p><strong>Lower bounds from 14 points on.</strong> A computer search gave configurations with more circles than any value we found published, for every <code>n</code> from 14 to 30. They are lower bounds only, and larger values may well exist. The points are linked in the table, and <a href="verify.py"><code>verify.py</code></a> recounts the circles from them (Python with numpy and mpmath): <code>python verify.py configurations/n*.json</code>.</p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>n</th><th class="num">lower bound</th><th class="num">upper bound</th><th>source</th></tr></thead>
       <tbody>
-        <tr><td>10</td><td class="num">23</td><td class="num">29</td><td>one completion of the certified nine-point construction</td></tr>
-        <tr><td>11</td><td class="num">26</td><td class="num">36</td><td>two completions of the certified nine-point construction</td></tr>
-        <tr><td>13</td><td class="num">29</td><td class="num">51</td><td>exact triangular-lattice certificate</td></tr>
-        <tr><td>16</td><td class="num">40</td><td class="num">79</td><td>exact triangular-lattice certificate</td></tr>
-        <tr><td>20</td><td class="num">54</td><td class="num">126</td><td>exact triangular-lattice certificate</td></tr>
-        <tr><td>25</td><td class="num">74</td><td class="num">199</td><td>exact square-lattice certificate</td></tr>
+        <tr><td>9</td><td class="num">20</td><td class="num">20</td><td>settled (see the later notes) · <a href="configurations/n9.json">points</a></td></tr>
+        <tr><td>10</td><td class="num">25</td><td class="num">25</td><td>settled: upper bound by the frontier atlas · <a href="configurations/n10.json">points</a></td></tr>
+        <tr><td>11</td><td class="num">28</td><td class="num">32</td><td>both bounds first given by the frontier atlas · <a href="configurations/n11.json">points</a></td></tr>
+        <tr><td>12</td><td class="num">31</td><td class="num">42</td><td>lower bound first given by the frontier atlas; upper bound follows from a(11)≤32 · <a href="configurations/n12.json">points</a></td></tr>
+        <tr><td>13</td><td class="num">34</td><td class="num">51</td><td>lower bound first given by the frontier atlas; Pinchasi · <a href="configurations/n13.json">points</a></td></tr>
+        <tr><td>14</td><td class="num">38</td><td class="num">60</td><td>our search; Pinchasi · <a href="configurations/n14.json">points</a></td></tr>
+        <tr><td>15</td><td class="num">42</td><td class="num">69</td><td>our search; Pinchasi · <a href="configurations/n15.json">points</a></td></tr>
+        <tr><td>16</td><td class="num">47</td><td class="num">79</td><td>our search; Pinchasi · <a href="configurations/n16.json">points</a></td></tr>
+        <tr><td>17</td><td class="num">51</td><td class="num">90</td><td>our search; Pinchasi · <a href="configurations/n17.json">points</a></td></tr>
+        <tr><td>18</td><td class="num">55</td><td class="num">101</td><td>our search; Pinchasi · <a href="configurations/n18.json">points</a></td></tr>
+        <tr><td>19</td><td class="num">59</td><td class="num">113</td><td>our search; Pinchasi · <a href="configurations/n19.json">points</a></td></tr>
+        <tr><td>20</td><td class="num">64</td><td class="num">126</td><td>our search; Pinchasi · <a href="configurations/n20.json">points</a></td></tr>
+        <tr><td>21</td><td class="num">69</td><td class="num">139</td><td>our search; Pinchasi · <a href="configurations/n21.json">points</a></td></tr>
+        <tr><td>22</td><td class="num">76</td><td class="num">153</td><td>our search; Pinchasi · <a href="configurations/n22.json">points</a></td></tr>
+        <tr><td>23</td><td class="num">80</td><td class="num">168</td><td>our search; Pinchasi · <a href="configurations/n23.json">points</a></td></tr>
+        <tr><td>24</td><td class="num">86</td><td class="num">183</td><td>our search; Pinchasi · <a href="configurations/n24.json">points</a></td></tr>
+        <tr><td>25</td><td class="num">92</td><td class="num">199</td><td>our search; Pinchasi · <a href="configurations/n25.json">points</a></td></tr>
+        <tr><td>26</td><td class="num">100</td><td class="num">216</td><td>our search; Pinchasi · <a href="configurations/n26.json">points</a></td></tr>
+        <tr><td>27</td><td class="num">103</td><td class="num">233</td><td>our search; Pinchasi · <a href="configurations/n27.json">points</a></td></tr>
+        <tr><td>28</td><td class="num">106</td><td class="num">251</td><td>our search; Pinchasi · <a href="configurations/n28.json">points</a></td></tr>
+        <tr><td>29</td><td class="num">111</td><td class="num">270</td><td>our search; Pinchasi · <a href="configurations/n29.json">points</a></td></tr>
+        <tr><td>30</td><td class="num">116</td><td class="num">289</td><td>our search; Pinchasi · <a href="configurations/n30.json">points</a></td></tr>
+        <tr><td>31</td><td class="num">122</td><td class="num">309</td><td>our search; Pinchasi · <a href="configurations/n31.json">points</a></td></tr>
+        <tr><td>32</td><td class="num">128</td><td class="num">330</td><td>our search; Pinchasi · <a href="configurations/n32.json">points</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>Larger n, from the manuscript</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>n</th><th class="num">lower bound</th><th class="num">upper bound</th><th>source</th></tr></thead>
+      <tbody>
         <tr><td>40</td><td class="num">164</td><td class="num">519</td><td>exact triangular-lattice certificate</td></tr>
         <tr><td>80</td><td class="num">462</td><td class="num">2106</td><td>exact triangular-lattice certificate</td></tr>
         <tr><td>120</td><td class="num">715</td><td class="num">4759</td><td>exact triangular-lattice certificate</td></tr>
@@ -356,7 +379,7 @@
 
 <section id="acknowledgements" class="ack">
   <h2>Acknowledgements</h2>
-  <p>ChatGPT 5.5 Pro and Codex were used in finding the construction, writing the manuscript, and organising it as a blog. Claude (Anthropic), in Claude Code, was used for the December 2026 later notes: running the fransys programs, writing the separate check, and drafting the notes.</p>
+  <p>ChatGPT 5.5 Pro and Codex were used in finding the construction, writing the manuscript, and organising it as a blog. Claude (Anthropic), in Claude Code, was used for the December 2026 later notes: running the fransys programs, writing the separate check, searching for the larger configurations, and drafting the notes.</p>
 </section>
 </main>
 
